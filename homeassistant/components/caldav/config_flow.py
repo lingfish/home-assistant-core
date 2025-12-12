@@ -9,11 +9,14 @@ from caldav.lib.error import AuthorizationError, DAVError
 import requests
 import voluptuous as vol
 
+from homeassistant import config_entries
 from homeassistant.config_entries import ConfigFlow, ConfigFlowResult
 from homeassistant.const import CONF_PASSWORD, CONF_URL, CONF_USERNAME, CONF_VERIFY_SSL
 from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers import selector
 
-from .const import DOMAIN
+from .const import DOMAIN, CONF_CALENDARS
+from .api import async_get_calendars
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -118,3 +121,53 @@ class CalDavConfigFlow(ConfigFlow, domain=DOMAIN):
             ),
             errors=errors,
         )
+
+    async def async_get_options_flow(self, config_entry):
+        """Return options flow handler implemented in this file."""
+        return CalDavOptionsFlowHandler(self.hass, config_entry)
+
+
+class CalDavOptionsFlowHandler(config_entries.OptionsFlow):
+    """Handle CalDAV options."""
+
+    def __init__(self, hass, config_entry):
+        """Initialize options flow."""
+        self.hass = hass
+        self.config_entry = config_entry
+
+    async def async_step_init(self, user_input: dict[str, Any] | None = None):
+        """Manage the CalDAV options."""
+        errors: dict[str, str] = {}
+
+        # Current selection (list of calendar display names)
+        current = list(self.config_entry.options.get(CONF_CALENDARS, []))
+
+        # Get the runtime client from the entry (stored in entry.runtime_data)
+        client = getattr(self.config_entry, "runtime_data", None)
+
+        # Discover calendars (using the same supported component as the platform does)
+        options_list: list[str] = []
+        if client is not None:
+            try:
+                calendars = await async_get_calendars(self.hass, client, "VEVENT")
+                options_list = [cal.name for cal in calendars if cal.name]
+            except Exception:  # keep options_list empty on discovery error
+                _LOGGER.exception("Error while discovering CalDAV calendars for options")
+
+        # Build selector options (display names as both value and label)
+        selector_options = [{"value": name, "label": name} for name in options_list]
+
+        if user_input is not None:
+            # Save selected calendars (list of display names)
+            new_options = {**self.config_entry.options, **user_input}
+            return self.async_create_entry(title="", data=new_options)
+
+        data_schema = vol.Schema(
+            {
+                vol.Optional(CONF_CALENDARS, default=current): selector.SelectSelector(
+                    selector.SelectSelectorConfig(options=selector_options, multiple=True)
+                )
+            }
+        )
+
+        return self.async_show_form(step_id="init", data_schema=data_schema, errors=errors)

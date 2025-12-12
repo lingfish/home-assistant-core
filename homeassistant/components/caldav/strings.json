@@ -30,5 +30,16 @@
         "description": "Please enter your CalDAV server credentials"
       }
     }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Configure calendars",
+        "data": {
+          "calendars": "Calendars"
+        },
+        "description": "Choose which calendars to include"
+      }
+    }
   }
 }

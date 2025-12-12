@@ -41,10 +41,10 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from . import CalDavConfigEntry
 from .api import async_get_calendars
 from .coordinator import CalDavUpdateCoordinator
+from .const import CONF_CALENDARS
 
 _LOGGER = logging.getLogger(__name__)
 
-CONF_CALENDARS = "calendars"
 CONF_CUSTOM_CALENDARS = "custom_calendars"
 CONF_CALENDAR = "calendar"
 CONF_SEARCH = "search"
@@ -156,6 +156,10 @@ async def async_setup_entry(
 ) -> None:
     """Set up the CalDav calendar platform for a config entry."""
     calendars = await async_get_calendars(hass, entry.runtime_data, SUPPORTED_COMPONENT)
+
+    # Read calendars filter from options; if empty/None -> include all discovered calendars
+    selected = entry.options.get(CONF_CALENDARS)
+
     async_add_entities(
         (
             WebDavCalendarEntity(
@@ -172,7 +176,7 @@ async def async_setup_entry(
                 unique_id=f"{entry.entry_id}-{calendar.id}",
             )
             for calendar in calendars
-            if calendar.name
+            if calendar.name and (not selected or calendar.name in selected)
         ),
         True,
     )
